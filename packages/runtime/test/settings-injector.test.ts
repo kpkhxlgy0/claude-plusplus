@@ -309,7 +309,7 @@ test("moves the selected navigation state from Claude's native page to the injec
     "rounded",
     "text-body",
     "text-left",
-    "text-secondary",
+    "text-primary",
     "w-full",
   ]);
   clearSettingsPages();

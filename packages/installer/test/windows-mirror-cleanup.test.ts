@@ -23,11 +23,11 @@ function quote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-function fixture(prefix = "claude-mirror-cleanup-") {
+function fixture(prefix = "claude-mirror-cleanup-", packageName = currentName) {
   const root = mkdtempSync(join(tmpdir(), prefix));
   const localAppData = join(root, "local");
   const managedRoot = join(localAppData, "claude-plusplus", "store-apps");
-  const appRoot = join(managedRoot, currentName, "app");
+  const appRoot = join(managedRoot, packageName, "app");
   const stateFile = join(root, "state.json");
   mkdirSync(appRoot, { recursive: true });
   writeFileSync(stateFile, JSON.stringify({ managedAppRoot: appRoot, claudePlusPlusVersion: "0.3.11" }));
@@ -61,6 +61,7 @@ test("Windows mirror cleanup keeps current, used, newer and unrecognized directo
     const newer = f.mirror("Claude_26.1104.1.0_x64__2p2nqsd0c76g0");
     const foreign = f.mirror("Claude_26.1.1.0_x64__aaaaaaaaaaaaa");
     const arm = f.mirror("Claude_26.1.1.0_arm64__2p2nqsd0c76g0");
+    const store = f.mirror("AnthropicPBC.Claude_26.1.1.0_x64__2p2nqsd0c76g0");
     const unknown = f.mirror("backup");
     const result = f.run({ prelude: `function Get-CimInstance {
       [pscustomobject]@{ProcessId=123; Name='claude.exe'; ExecutablePath=${quote(join(used, "app", "claude.exe"))}; CommandLine='claude.exe'}
@@ -68,11 +69,26 @@ test("Windows mirror cleanup keeps current, used, newer and unrecognized directo
     assert.deepEqual(result.removed, [old]);
     assert.deepEqual(result.planned, []);
     assert.deepEqual(result.warnings, []);
-    for (const kept of [join(f.managedRoot, currentName), used, newer, foreign, arm, unknown]) {
+    for (const kept of [join(f.managedRoot, currentName), used, newer, foreign, arm, store, unknown]) {
       assert.ok(result.retained.includes(kept), `retained ${kept}`);
       assert.ok(existsSync(kept));
     }
     assert.equal(existsSync(old), false);
+  } finally { f.dispose(); }
+});
+
+test("Microsoft Store mirror cleanup removes older versions of the same package", { skip: !native }, () => {
+  const storeCurrentName = "AnthropicPBC.Claude_26.1103.7773.0_x64__2p2nqsd0c76g0";
+  const f = fixture("claude-store-mirror-cleanup-", storeCurrentName);
+  try {
+    const oldStore = f.mirror("AnthropicPBC.Claude_26.1023.6123.0_x64__2p2nqsd0c76g0");
+    const oldWebsite = f.mirror(oldName);
+    const result = f.run();
+    assert.deepEqual(result.removed, [oldStore]);
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(result.retained, [join(f.managedRoot, storeCurrentName), oldWebsite]);
+    assert.equal(existsSync(oldStore), false);
+    assert.equal(readFileSync(join(oldWebsite, "app", "sentinel.txt"), "utf8"), oldName);
   } finally { f.dispose(); }
 });
 

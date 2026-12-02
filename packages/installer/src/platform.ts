@@ -15,8 +15,9 @@ export interface ClaudeDiscoveryDeps {
 
 const execFileAsync = promisify(execFile);
 const discoveryScript = [
-  "Get-AppxPackage -Name Claude",
-  "Sort-Object Version -Descending",
+  "Get-AppxPackage",
+  "Where-Object { $_.Name -in @('Claude', 'AnthropicPBC.Claude') }",
+  "Sort-Object { [version]$_.Version } -Descending",
   "Select-Object -First 1 Name,Version,InstallLocation,PackageFullName",
   "ConvertTo-Json -Compress",
 ].join(" | ");

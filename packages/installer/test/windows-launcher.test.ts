@@ -11,18 +11,18 @@ const windowsOnly = { skip: process.platform !== "win32" };
 const packageName = "Claude_1.2.3.0_x64__publisher";
 const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
-function fixture() {
+function fixture(fullName = packageName) {
   const root = mkdtempSync(join(tmpdir(), "claudepp-launcher-"));
   const paths = resolveClaudePlusPlusPaths({
     APPDATA: join(root, "roaming"), LOCALAPPDATA: join(root, "local"), USERPROFILE: join(root, "home"),
   });
-  const appRoot = join(paths.storeApps, packageName, "app");
+  const appRoot = join(paths.storeApps, fullName, "app");
   const executable = join(appRoot, "claude.exe");
   mkdirSync(appRoot, { recursive: true });
   writeFileSync(executable, "fixture");
   mkdirSync(paths.roamingRoot, { recursive: true });
   writeFileSync(paths.stateFile, JSON.stringify({
-    managedAppRoot: appRoot, managedExecutable: executable, packageFullName: packageName,
+    managedAppRoot: appRoot, managedExecutable: executable, packageFullName: fullName,
   }));
   return { root, paths, appRoot, executable };
 }
@@ -38,9 +38,12 @@ function run(script: string, localRoot: string, stubs = packageStubs(packageName
   { encoding: "utf8", windowsHide: true, timeout: 30_000, env: { ...process.env, LOCALAPPDATA: localRoot } });
 }
 
-function packageStubs(fullName: string, manifest = '<Package><Applications><Application Id="ClaudeApp" Executable="app/claude.exe" /></Applications></Package>') {
+function packageStubs(fullName: string,
+  manifest = '<Package><Applications><Application Id="ClaudeApp" Executable="app/claude.exe" /></Applications></Package>',
+  familyName = "Claude_publisher", installLocation = "C:\\official") {
   return `$ErrorActionPreference = 'Stop'
-function Get-AppxPackage { [PSCustomObject]@{ PackageFullName=${quote(fullName)}; PackageFamilyName='Claude_publisher' } }
+function Get-AppxPackage { [PSCustomObject]@{ PackageFullName=${quote(fullName)}; PackageFamilyName=${quote(familyName)};
+  InstallLocation=${quote(installLocation)} } }
 function Get-AppxPackageManifest { [xml]${quote(manifest)} }
 function Invoke-CommandInDesktopPackage {
   param($PackageFamilyName, $AppId, $Command, $Args)
@@ -62,6 +65,28 @@ test("launcher activates the exact package application and quotes every forwarde
       Args: '"C:\\project with spaces\\\\" "a\\"b" "$(throw \'evaluated\')" ""',
     });
     assert.equal(windowsManagedLaunchCommand(value.paths).args.at(-1), launcher);
+  } finally {
+    cleanup(value.root);
+  }
+});
+
+test("launcher uses the Store package identity even after its registered install location changes", windowsOnly, () => {
+  const fullName = "AnthropicPBC.Claude_18.21953.0.0_x64__fnn82j28hfe8t";
+  const value = fixture(fullName);
+  try {
+    const officialRoot = join(value.root, "old-location", "app");
+    const state = JSON.parse(readFileSync(value.paths.stateFile, "utf8"));
+    writeFileSync(value.paths.stateFile, JSON.stringify({ ...state, officialAppRoot: officialRoot }));
+    const launcher = installWindowsManagedLauncher(value.paths);
+    const stubs = packageStubs(fullName,
+      '<Package><Applications><Application Id="StoreClaude" Executable="app/Claude.exe" /></Applications></Package>',
+      "AnthropicPBC.Claude_fnn82j28hfe8t", join(value.root, "new-location"));
+    const result = run(launcher, value.paths.localRoot.replace(/\\claude-plusplus$/i, ""), stubs);
+    assert.equal(result.status, 0, result.stderr);
+    const args = JSON.parse(result.stdout);
+    assert.equal(args.PackageFamilyName, "AnthropicPBC.Claude_fnn82j28hfe8t");
+    assert.equal(args.AppId, "StoreClaude");
+    assert.equal(realpathSync.native(args.Command), realpathSync.native(value.executable));
   } finally {
     cleanup(value.root);
   }

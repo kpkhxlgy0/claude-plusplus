@@ -18,7 +18,7 @@ const engines = [
 
 for (const [engine, executable] of engines) {
   test(`${engine}: builds the exact saved source in place and forwards install arguments`, (t) => {
-    const fixture = createFixture(t, { mode: "source" });
+    const fixture = createFixture(t, { mode: "source", npmOutput: true });
     writeFileSync(join(fixture.source, "local-edit.txt"), "uncommitted edit");
     mkdirSync(join(fixture.destination, ".git"), { recursive: true });
     writeFileSync(join(fixture.destination, "keep.txt"), "existing checkout");
@@ -26,6 +26,9 @@ for (const [engine, executable] of engines) {
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.log, /npm ci --workspaces --include-workspace-root --ignore-scripts/);
     assert.match(run.log, /npm run build/);
+    assert.doesNotMatch(run.stderr, /npm notice fixture/);
+    assert.match(run.stderr, /npm warn fixture dependency warning/);
+    assert.match(run.log, /update notifier after install: true/);
     assert.match(run.log, new RegExp(escapeRegex(`cwd=${fixture.source}`)));
     assert.deepEqual(run.cli?.args, ["install", "--force", "two words"]);
     assert.equal(run.cli?.root, fixture.source);
@@ -271,7 +274,10 @@ function createFixture(t, options) {
     writeNodeCommand(join(laterCommands, "node.cmd"), options.laterNodeVersion);
   }
   if (options.includeNpm !== false) {
-    writeFileSync(join(commands, "npm.cmd"), `@echo off\r\n>>"%CLAUDE_PLUSPLUS_TEST_LOG%" echo npm %* cwd=%CD%\r\n${options.npmFailure ? 'if "%~1"=="ci" exit /b 7\r\n' : ""}exit /b 0\r\n`, "ascii");
+    const npmOutput = options.npmOutput
+      ? 'if not "%npm_config_update_notifier%"=="false" echo npm notice fixture 1>&2\r\necho npm warn fixture dependency warning 1>&2\r\n'
+      : "";
+    writeFileSync(join(commands, "npm.cmd"), `@echo off\r\n>>"%CLAUDE_PLUSPLUS_TEST_LOG%" echo npm %* cwd=%CD%\r\n${npmOutput}${options.npmFailure ? 'if "%~1"=="ci" exit /b 7\r\n' : ""}exit /b 0\r\n`, "ascii");
   }
   if (options.laterNpm) {
     writeFileSync(join(laterCommands, "npm.cmd"), "@echo off\r\nexit /b 19\r\n", "ascii");
@@ -284,6 +290,7 @@ function createFixture(t, options) {
   const wrapper = join(source, "wrapper.ps1");
   writeFileSync(wrapper, `
 $ErrorActionPreference = 'Stop'
+${options.npmOutput ? "$env:npm_config_update_notifier = 'true'" : ""}
 ${options.online ? onlineMocks(release, options.onlineFailure) : ""}
 $bootstrapText = Get-Content -LiteralPath $env:BOOTSTRAP_SCRIPT -Raw
 $forwardArguments = @()
@@ -296,6 +303,7 @@ if ($env:BOOTSTRAP_SHORT_PATH -eq '1') {
 if ($env:BOOTSTRAP_ENTRY -eq 'file') { & $scriptPath @forwardArguments }
 elseif ($env:BOOTSTRAP_ENTRY -eq 'iex-wrapper') { Invoke-Expression $bootstrapText }
 else { & ([scriptblock]::Create($bootstrapText)) @forwardArguments }
+${options.npmOutput ? 'Add-Content -LiteralPath $env:CLAUDE_PLUSPLUS_TEST_LOG -Value "update notifier after install: $env:npm_config_update_notifier"' : ""}
 `);
   const fixture = {
     root, source, destination, downloadTemp,

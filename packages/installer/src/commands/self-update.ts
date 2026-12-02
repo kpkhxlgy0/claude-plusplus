@@ -27,7 +27,7 @@ import {
   type SelfUpdateState,
 } from "../state.js";
 
-const version = "0.3.14";
+const version = "0.3.15";
 
 export interface SelfUpdateOptions {
   paths?: ClaudePlusPlusPaths;
@@ -67,7 +67,7 @@ export interface SelfUpdateDependencies {
   extractZip(archive: string, target: string): void;
   extractTar(archive: string, target: string): void;
   findSystemToolchain(): SystemNodeToolchain | null;
-  run(command: string, args: string[], cwd: string): CommandResult;
+  run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): CommandResult;
 }
 
 export function parseSelfUpdateArguments(argv: string[]): SelfUpdateOptions {
@@ -395,7 +395,10 @@ function runCustomBuildStep(
   args: string[],
   cwd: string,
 ): void {
-  const result = deps.run(npm, args, cwd);
+  const notifierKey = "npm_config_update_notifier";
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== notifierKey));
+  env[notifierKey] = "false";
+  const result = deps.run(npm, args, cwd, env);
   if (result.status !== 0) throw new Error(`Custom build failed: ${commandFailure(result)}`);
 }
 
@@ -544,12 +547,20 @@ const defaultDependencies: SelfUpdateDependencies = {
     runTar(["-xzf", archive, "-C", target, "--strip-components=1"]);
   },
   findSystemToolchain,
-  run(command, args, cwd) {
+  run(command, args, cwd, env) {
+    const windowsNpm = process.platform === "win32" && env !== undefined && /\.cmd$/i.test(command);
+    if (windowsNpm) {
+      // The custom build passes fixed npm arguments. Quoted env expansion preserves the npm path.
+      env.CLAUDE_PLUSPLUS_NPM_COMMAND = command;
+      command = process.env.ComSpec || "cmd.exe";
+      args = ["/d", "/v:off", "/s", "/c", `""%CLAUDE_PLUSPLUS_NPM_COMMAND%" ${args.join(" ")}"`];
+    }
     const result = spawnSync(command, args, {
       cwd,
+      env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32" && /\.cmd$/i.test(command),
+      windowsVerbatimArguments: windowsNpm,
     });
     return {
       status: result.status ?? 1,

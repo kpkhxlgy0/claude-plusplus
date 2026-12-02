@@ -374,8 +374,15 @@ for (const location of ["source", "previous"] as const) {
 
 test("verified Custom packages still replace a recognized managed source", async () => {
   const fixture = updateFixture();
+  const run = fixture.deps.run;
+  const npmEnvironments: Array<NodeJS.ProcessEnv | undefined> = [];
+  fixture.deps.run = (command, args, cwd, env?: NodeJS.ProcessEnv) => {
+    if (command.endsWith("npm.cmd")) npmEnvironments.push(env);
+    return run(command, args, cwd);
+  };
   try {
     const result = await selfUpdate({ ...fixture.options, channel: "custom", repo: "example/custom", ref: "branch" }, fixture.deps);
+    assert.deepEqual(npmEnvironments.map(env => env?.npm_config_update_notifier), ["false", "false", "false"]);
     assert.equal(result.status, "updated");
     assert.equal(result.repo, "example/custom");
     assert.equal(readFileSync(fixture.currentSourceMarker, "utf8"), "updated-source");

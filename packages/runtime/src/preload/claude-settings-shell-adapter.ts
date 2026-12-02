@@ -54,7 +54,7 @@ interface SettingsShell {
 const activeNavigationClasses = ["bg-fill-ghost-selected", "font-medium", "text-primary"];
 const legacyActiveNavigationClasses = ["bg-alpha-2", "font-medium", "text-primary"];
 const inactiveNavigationClasses = [
-  "text-secondary",
+  "text-primary",
   "hover:bg-fill-ghost-hover",
   "hover:text-primary",
 ];
@@ -62,6 +62,7 @@ const navigationStateClasses = [...new Set([
   ...activeNavigationClasses,
   ...legacyActiveNavigationClasses,
   ...inactiveNavigationClasses,
+  "text-secondary",
 ])];
 const dialogSelector = '[role="dialog"][data-cds]';
 const settingsOverlay = "settings_modal";
@@ -468,7 +469,7 @@ export function createClaudeSettingsShellAdapter(
       const icon = environment.document.createElement("span");
       icon.setAttribute("data-claudepp-settings-icon", "true");
       icon.setAttribute("aria-hidden", "true");
-      icon.className = "shrink-0 text-secondary";
+      icon.className = "shrink-0";
       Object.assign(icon.style, {
         display: "inline-flex",
         width: "20px",
@@ -692,11 +693,8 @@ function findNativeSettingsButton(nav: HTMLElement): HTMLButtonElement | null {
 
 function setNavigationButtonActive(button: HTMLButtonElement, active: boolean): void {
   const classes = new Set(button.className.split(/\s+/).filter(Boolean));
-  const remove = active
-    ? [...inactiveNavigationClasses, ...legacyActiveNavigationClasses]
-    : [...activeNavigationClasses, ...legacyActiveNavigationClasses];
   const add = active ? activeNavigationClasses : inactiveNavigationClasses;
-  for (const className of remove) classes.delete(className);
+  for (const className of navigationStateClasses) classes.delete(className);
   for (const className of add) classes.add(className);
   const nextClassName = [...classes].join(" ");
   if (button.className !== nextClassName) button.className = nextClassName;

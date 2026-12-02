@@ -10,6 +10,14 @@ function Invoke-Checked([string]$Command, [string[]]$Arguments, [string]$Label) 
     }
 }
 
+function Invoke-InstallNpm([string]$Command, [string[]]$Arguments, [string]$Label) {
+    $previousUpdateNotifier = $env:npm_config_update_notifier
+    try {
+        $env:npm_config_update_notifier = 'false'
+        Invoke-Checked $Command $Arguments $Label
+    } finally { $env:npm_config_update_notifier = $previousUpdateNotifier }
+}
+
 function Get-PackageMetadata([string]$Root) {
     $metadataPath = Join-Path $Root 'package.json'
     if (!(Test-Path -LiteralPath $metadataPath -PathType Leaf)) { return $null }
@@ -274,8 +282,8 @@ if ($savedScriptPath) {
         if ($null -eq $npmCommand) { throw 'npm is required to install Claude++ from source. Install npm and retry.' }
         Push-Location $source
         try {
-            Invoke-Checked $npmCommand.Source @('ci', '--workspaces', '--include-workspace-root', '--ignore-scripts') 'Claude++ dependency installation'
-            Invoke-Checked $npmCommand.Source @('run', 'build') 'Claude++ source build'
+            Invoke-InstallNpm $npmCommand.Source @('ci', '--workspaces', '--include-workspace-root', '--ignore-scripts') 'Claude++ dependency installation'
+            Invoke-InstallNpm $npmCommand.Source @('run', 'build') 'Claude++ source build'
             Invoke-Checked $nodePath (@((Join-Path $source 'bin\claudeplusplus.js'), 'install') + $installArguments) 'Claude++ install command'
         } finally { Pop-Location }
         return

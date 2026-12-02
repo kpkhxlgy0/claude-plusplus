@@ -100,14 +100,14 @@ function Get-CleanupItem([string] $Path, [bool] $Directory) {
 }
 
 function Get-CleanupPackage([string] $Name) {
-  if ($Name -notmatch '^Claude_(\d+\.\d+\.\d+\.\d+)_(x64|x86|arm64)__([a-z0-9]{13})$') {
+  if ($Name -notmatch '^(Claude|AnthropicPBC\.Claude)_(\d+\.\d+\.\d+\.\d+)_(x64|x86|arm64)__([a-z0-9]{13})$') {
     return $null
   }
   $number = $null
-  if (![version]::TryParse($Matches[1], [ref] $number)) { return $null }
+  if (![version]::TryParse($Matches[2], [ref] $number)) { return $null }
   if ($number.Major -gt 65535 -or $number.Minor -gt 65535 -or
       $number.Build -gt 65535 -or $number.Revision -gt 65535) { return $null }
-  return @{ Version = $number; Arch = $Matches[2]; Publisher = $Matches[3] }
+  return @{ Name = $Matches[1]; Version = $number; Arch = $Matches[3]; Publisher = $Matches[4] }
 }
 
 function Assert-CleanupState {
@@ -183,8 +183,8 @@ function Invoke-MirrorCleanup {
       $target = $entry.FullName
       $package = Get-CleanupPackage $entry.Name
       if (!$entry.PSIsContainer -or $null -eq $package -or $target -eq $packageRoot -or
-          $package.Arch -ne $currentPackage.Arch -or $package.Publisher -ne $currentPackage.Publisher -or
-          $package.Version -ge $currentPackage.Version) {
+          $package.Name -ne $currentPackage.Name -or $package.Arch -ne $currentPackage.Arch -or
+          $package.Publisher -ne $currentPackage.Publisher -or $package.Version -ge $currentPackage.Version) {
         $cleanupResult.retained += $target
         continue
       }

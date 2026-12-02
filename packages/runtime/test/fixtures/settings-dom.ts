@@ -362,7 +362,7 @@ export function settingsFixture(options: SettingsFixtureOptions = {}) {
           ? style === "current"
             ? "bg-fill-ghost-selected font-medium text-primary"
             : "bg-alpha-2 font-medium text-primary"
-          : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
+          : "text-primary hover:bg-fill-ghost-hover hover:text-primary",
       ].join(" ");
       if (id === selected) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
@@ -379,7 +379,7 @@ export function settingsFixture(options: SettingsFixtureOptions = {}) {
     nativeList.className = "flex flex-col gap-px";
     generalButton = document.createElement("button");
     const generalIcon = document.createElement("svg");
-    generalIcon.className = "shrink-0 text-secondary";
+    generalIcon.className = "shrink-0";
     generalIcon.setAttribute("width", "20");
     generalIcon.setAttribute("height", "20");
     const generalLabel = document.createElement("span");
@@ -389,7 +389,7 @@ export function settingsFixture(options: SettingsFixtureOptions = {}) {
     generalButton.append(generalIcon, generalLabel);
     claudeCodeButton = document.createElement("button");
     nativeIcon = document.createElement("svg");
-    nativeIcon.className = "shrink-0 text-secondary";
+    nativeIcon.className = "shrink-0";
     nativeIcon.setAttribute("width", "20");
     nativeIcon.setAttribute("height", "20");
     nativeLabel = document.createElement("span");
