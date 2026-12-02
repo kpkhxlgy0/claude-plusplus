@@ -186,6 +186,168 @@ test("does not treat Appearance and Code labels without native settings identifi
   adapter.stop();
 });
 
+test("a retained Settings popup gains dialog markers on open and restores native content on return", () => {
+  const fixture = settingsFixture({
+    mountOnStart: false,
+    layout: "contents-with-top-row",
+    nativeNavigation: "test-id",
+    nativeLabels: { general: "外观", claudeCode: "代码", account: "账户" },
+  });
+  const popup = appendUnmarkedPopup(fixture);
+  popup.setAttribute("hidden", "");
+  fixture.setDialogClosed(true);
+  fixture.mountSettingsContents();
+  const adapter = createClaudeSettingsShellAdapter(fixture.environment);
+  const states: boolean[] = [];
+  let teardowns = 0;
+  adapter.start();
+  adapter.setVisibilityListener((visible) => states.push(visible));
+  adapter.setNavigation([group("CLAUDE++", [{ id: "tweaks", title: "Tweaks" }])], (id) => {
+    adapter.showPanel(id, (root) => {
+      root.textContent = "Installed Tweaks";
+      return () => { teardowns += 1; };
+    });
+  });
+  assert.equal(fixture.countButtons("tweaks"), 0);
+
+  markSettingsPopup(popup);
+  popup.removeAttribute("hidden");
+  fixture.setDialogClosed(false);
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 1);
+  fixture.click(fixture.button("tweaks"));
+  assert.equal(fixture.findPanel()?.textContent, "Installed Tweaks");
+  assert.equal(fixture.findPanel()?.parentElement, fixture.content);
+  assert.equal(fixture.nativeTopRow?.style.display, "");
+
+  fixture.click(fixture.generalButton);
+  assert.equal(fixture.findPanel(), null);
+  assert.equal(fixture.nativeHeader.style.display, "grid");
+  assert.equal(fixture.nativeBody.style.display, "");
+  assert.equal(teardowns, 1);
+
+  fixture.click(fixture.button("tweaks"));
+  popup.removeAttribute("role");
+  popup.removeAttribute("data-cds");
+  popup.removeAttribute("data-perf-overlay");
+  popup.setAttribute("hidden", "");
+  fixture.setDialogClosed(true);
+  fixture.flushMutation();
+  assert.equal(fixture.findPanel(), null);
+  assert.equal(fixture.nativeHeader.style.display, "grid");
+  assert.equal(fixture.nativeBody.style.display, "");
+  assert.equal(teardowns, 2);
+  assert.deepEqual(states, [false, true, false]);
+
+  markSettingsPopup(popup);
+  popup.removeAttribute("hidden");
+  fixture.setDialogClosed(false);
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 1);
+  assert.deepEqual(states, [false, true, false, true]);
+  adapter.stop();
+});
+
+test("discovers Settings when popup classes and dialog markers arrive after insertion", () => {
+  const fixture = settingsFixture({
+    mountOnStart: false,
+    layout: "contents-with-top-row",
+    nativeNavigation: "test-id",
+    includeClaudeCode: false,
+  });
+  const adapter = createClaudeSettingsShellAdapter(fixture.environment);
+  adapter.start();
+  adapter.setNavigation([group("CLAUDE++", [{ id: "tweaks", title: "Tweaks" }])], () => {});
+
+  const popup = appendUnmarkedPopup(fixture, "");
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 0);
+
+  popup.className = "fixed grid";
+  assert.deepEqual(fixture.drainQueuedMutations(4), { turns: 0, pending: false });
+
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("data-cds", "Dialog");
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 0);
+  assert.equal(fixture.activeResizeObserverCount(), 0);
+
+  popup.setAttribute("data-perf-overlay", "settings_modal");
+  fixture.flushMutation();
+  assert.equal(fixture.activeResizeObserverCount(), 1);
+
+  fixture.mountSettingsContents();
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 1);
+  assert.ok(popup.contains(fixture.button("tweaks")));
+  adapter.stop();
+});
+
+test("discovers Settings when desktop portal wrappers acquire their markers after insertion", () => {
+  const fixture = settingsFixture({
+    mountOnStart: false,
+    layout: "contents-with-top-row",
+    nativeNavigation: "test-id",
+  });
+  const root = fixture.appendDesktopPortalRoot();
+  const adapter = createClaudeSettingsShellAdapter(fixture.environment);
+  adapter.start();
+  adapter.setNavigation([group("CLAUDE++", [{ id: "tweaks", title: "Tweaks" }])], () => {});
+
+  const basePortal = root.ownerDocument!.createElement("div");
+  root.append(basePortal);
+  fixture.flushMutation();
+
+  const popup = fixture.appendIncompleteSettingsDialog(basePortal);
+  const cdsPortal = popup.parentElement!;
+  cdsPortal.removeAttribute("data-cds-portal");
+  fixture.mountSettingsContents();
+  fixture.flushMutation();
+
+  basePortal.setAttribute("data-base-ui-portal", "");
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 0);
+  assert.equal(fixture.activeResizeObserverCount(), 0);
+
+  cdsPortal.setAttribute("data-cds-portal", "");
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 1);
+  assert.ok(popup.contains(fixture.button("tweaks")));
+
+  basePortal.remove();
+  fixture.flushMutation();
+  assert.equal(fixture.countButtons("tweaks"), 0);
+  assert.equal(fixture.activeResizeObserverCount(), 0);
+  adapter.stop();
+});
+
+test("legacy English labels alone do not identify an unmarked portal popup", () => {
+  const fixture = settingsFixture({ mountOnStart: false, layout: "contents-with-top-row" });
+  const popup = appendUnmarkedPopup(fixture);
+  fixture.mountSettingsContents();
+  const adapter = createClaudeSettingsShellAdapter(fixture.environment);
+  const reads = fixture.settingsReadCounts();
+  adapter.start();
+  adapter.setNavigation([group("CLAUDE++", [{ id: "tweaks", title: "Tweaks" }])], () => {});
+  fixture.appendChatUpdate();
+  fixture.nativeBody.className = "changed";
+  popup.className = "fixed grid changed";
+  fixture.flushResize();
+  fixture.flushWindowResize();
+
+  assert.deepEqual(fixture.drainQueuedMutations(4), { turns: 0, pending: false });
+  assert.deepEqual(fixture.settingsReadCounts(), reads);
+
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("data-cds", "Dialog");
+  popup.setAttribute("data-perf-overlay", "chat_overlay");
+  fixture.flushMutation();
+  assert.deepEqual(fixture.settingsReadCounts(), reads);
+  assert.equal(fixture.activeResizeObserverCount(), 0);
+  assert.equal(fixture.countButtons("tweaks"), 0);
+  adapter.stop();
+});
+
 test("stop and native restoration tear down an active panel only once", () => {
   const fixture = settingsFixture();
   const adapter = createClaudeSettingsShellAdapter(fixture.environment);
@@ -577,4 +739,19 @@ test("renders one generic group-header action and uses its current callback", ()
 
 function group(title: string, items: SettingsNavigationGroup["items"]): SettingsNavigationGroup {
   return { id: title.toLowerCase().replace(/\W+/g, "-"), title, items };
+}
+
+function appendUnmarkedPopup(fixture: ReturnType<typeof settingsFixture>, className = "fixed grid") {
+  const root = fixture.appendDesktopPortalRoot();
+  const popup = fixture.appendIncompleteSettingsDialog(fixture.appendNativePortal(root), false);
+  popup.removeAttribute("role");
+  popup.removeAttribute("data-cds");
+  popup.className = className;
+  return popup;
+}
+
+function markSettingsPopup(popup: ReturnType<typeof appendUnmarkedPopup>): void {
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("data-cds", "Dialog");
+  popup.setAttribute("data-perf-overlay", "settings_modal");
 }

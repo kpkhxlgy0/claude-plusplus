@@ -592,11 +592,12 @@ export function settingsFixture(options: SettingsFixtureOptions = {}) {
       parent.append(portal);
       return portal;
     },
-    appendIncompleteSettingsDialog(portal: MiniElement, marked = true): void {
+    appendIncompleteSettingsDialog(portal: MiniElement, marked = true): MiniElement {
       const cdsPortal = document.createElement("div");
       cdsPortal.setAttribute("data-cds-portal", "");
       portal.append(cdsPortal);
       cdsPortal.append(createDialog(marked));
+      return dialog;
     },
     appendChatOverlay(portal: MiniElement, marked = true): MiniElement {
       const overlay = document.createElement("div");

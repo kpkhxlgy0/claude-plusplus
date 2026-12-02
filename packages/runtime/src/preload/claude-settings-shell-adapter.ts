@@ -69,11 +69,16 @@ const settingsOverlay = "settings_modal";
 const nativeSettingsRowIds = ["general-settings", "claude-code-settings", "account-settings"];
 const settingsVisibilityAttributes = ["class", "style", "hidden", "aria-hidden", "open", "data-closed"];
 const portalObservation = { childList: true, attributes: true, attributeFilter: settingsVisibilityAttributes };
+const dialogIdentityObservation = { attributes: true, attributeFilter: ["role", "data-cds", "data-perf-overlay"] };
+const portalChildIdentityObservation = {
+  attributes: true,
+  attributeFilter: [...dialogIdentityObservation.attributeFilter, "data-base-ui-portal", "data-cds-portal"],
+};
 
-type DialogScope = "hidden" | "candidate" | "settings";
+type DialogScope = "candidate" | "hidden" | "settings";
 
 function dialogObservation(scope: DialogScope): MutationObserverInit {
-  if (scope === "candidate") return { childList: true };
+  if (scope === "candidate") return { ...dialogIdentityObservation, childList: true };
   const visible = scope === "settings";
   return { ...portalObservation, childList: visible, subtree: visible };
 }
@@ -86,6 +91,7 @@ export function createClaudeSettingsShellAdapter(
   let legacyObserver: MutationObserver | null = null;
   let resizeObserver: ResizeObserver | null = null;
   const portals = new Set<HTMLElement>();
+  const pendingPortalChildren = new Set<HTMLElement>();
   const dialogs = new Map<HTMLElement, DialogScope>();
   let shell: SettingsShell | null = null;
   let shellVisible = false;
@@ -123,6 +129,7 @@ export function createClaudeSettingsShellAdapter(
     resizeObserver?.disconnect();
     resizeObserver = null;
     portals.clear();
+    pendingPortalChildren.clear();
     dialogs.clear();
     setShellVisible(false);
     shell = null;
@@ -190,10 +197,12 @@ export function createClaudeSettingsShellAdapter(
     for (const node of Array.from(nodes)) {
       if (node.nodeType !== 1 || !node.isConnected) continue;
       const element = node as HTMLElement;
+      if (portals.has(element) || dialogs.has(element)) continue;
       if (element.matches(dialogSelector)) {
         const overlay = element.getAttribute("data-perf-overlay");
-        if ((overlay !== null && overlay !== settingsOverlay) || dialogs.has(element)) continue;
+        if (overlay !== null && overlay !== settingsOverlay) continue;
         const scope = overlay === settingsOverlay ? "hidden" : "candidate";
+        pendingPortalChildren.delete(element);
         dialogs.set(element, scope);
         observer?.observe(element, dialogObservation(scope));
         if (scope === "hidden") observeDialogSize(element);
@@ -204,11 +213,15 @@ export function createClaudeSettingsShellAdapter(
         // Claude Desktop mounts its Base UI portals inside this dedicated body child.
         (element.parentElement === environment.document.body && element.getAttribute("id") === "portal-root")
       ) {
-        if (portals.has(element)) continue;
+        pendingPortalChildren.delete(element);
         portals.add(element);
         observer?.observe(element, portalObservation);
         // Claude mounts the Base UI host, CDS wrapper, and dialog in separate commits.
         if (discoverDialogs(element.children)) found = true;
+      } else if (!pendingPortalChildren.has(element) && isPortalChild(element)) {
+        // A portal wrapper or popup can acquire its identity after insertion.
+        pendingPortalChildren.add(element);
+        observer?.observe(element, portalChildIdentityObservation);
       }
     }
     return found;
@@ -217,15 +230,20 @@ export function createClaudeSettingsShellAdapter(
   function onSettingsMutations(records: MutationRecord[]): void {
     let needsSync = false;
     let removedHost = false;
-    for (const { target, type, addedNodes, removedNodes } of records) {
-      if (target === environment.document.body || portals.has(target as HTMLElement)) {
+    for (const { target: node, type, addedNodes, removedNodes } of records) {
+      const target = node as HTMLElement;
+      if (target === environment.document.body || portals.has(target)) {
         if (type === "childList") {
           if (discoverDialogs(addedNodes)) needsSync = true;
-          removedHost ||= Array.from(removedNodes).some((node) =>
-            portals.has(node as HTMLElement) || dialogs.has(node as HTMLElement));
+          removedHost ||= Array.from(removedNodes).some((node) => {
+            const element = node as HTMLElement;
+            return portals.has(element) || dialogs.has(element) || pendingPortalChildren.has(element);
+          });
         } else if ([...dialogs].some(([dialog, scope]) => scope !== "candidate" && target.contains(dialog))) {
           needsSync = true;
         }
+      } else if (pendingPortalChildren.has(target)) {
+        if (isPortalChild(target) && discoverDialogs([target])) needsSync = true;
       } else {
         needsSync = true;
       }
@@ -237,6 +255,10 @@ export function createClaudeSettingsShellAdapter(
       for (const portal of portals) {
         if (isInPortalScope(portal)) observer?.observe(portal, portalObservation);
         else portals.delete(portal);
+      }
+      for (const element of pendingPortalChildren) {
+        if (isPortalChild(element)) observer?.observe(element, portalChildIdentityObservation);
+        else pendingPortalChildren.delete(element);
       }
       for (const [dialog, scope] of dialogs) {
         if (isInPortalScope(dialog)) observer?.observe(dialog, dialogObservation(scope));
@@ -252,6 +274,11 @@ export function createClaudeSettingsShellAdapter(
       }
     }
     if (needsSync) syncDialogs();
+  }
+
+  function isPortalChild(element: HTMLElement): boolean {
+    const parent = element.parentElement;
+    return element.tagName === "DIV" && parent !== null && portals.has(parent) && isInPortalScope(parent);
   }
 
   function isInPortalScope(element: HTMLElement): boolean {
@@ -277,10 +304,14 @@ export function createClaudeSettingsShellAdapter(
     for (const [dialog, existingScope] of dialogs) {
       let candidate: SettingsShell | null = null;
       if (existingScope === "candidate") {
-        candidate = findSettingsShell(dialog);
-        if (!candidate) {
-          observeLegacyNavigation(dialog);
-          continue;
+        const overlay = dialog.getAttribute("data-perf-overlay");
+        if (!dialog.matches(dialogSelector) || (overlay !== null && overlay !== settingsOverlay)) continue;
+        if (overlay !== settingsOverlay) {
+          candidate = findSettingsShell(dialog);
+          if (!candidate) {
+            observeLegacyNavigation(dialog);
+            continue;
+          }
         }
         observeDialogSize(dialog);
       }
