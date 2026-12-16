@@ -27,7 +27,7 @@ import {
   type SelfUpdateState,
 } from "../state.js";
 
-const version = "0.3.16";
+const version = "0.3.17";
 
 export interface SelfUpdateOptions {
   paths?: ClaudePlusPlusPaths;

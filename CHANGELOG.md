@@ -5,6 +5,11 @@ All notable changes to Claude++ are documented here.
 Claude++ uses semantic versioning for the Installer, Runtime, SDK, Loader, and Windows release package. Tweak authors
 should also use semantic version tags so the manager can compare installed and available versions.
 
+## 0.3.17
+
+- Update `minimatch` and `semver` to resolve two npm audit warnings during source installation.
+  [Release notes](docs/releases/0.3.17.md)
+
 ## 0.3.16
 
 - Restore Claude++ pages when Claude Desktop adds the Settings sidebar before marking its dialog as open.
